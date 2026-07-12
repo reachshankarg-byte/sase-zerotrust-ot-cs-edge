@@ -1,0 +1,132 @@
+# Aegis Forge Edge — Configuration
+# Copy to /etc/aegis/aegis.yaml and customize for your environment.
+
+# ─── Device Identity ──────────────────────────────────────────────────
+device:
+  id: "aegis-edge-001"
+  name: "Plant-A Gateway"
+  site: "chennai-manufacturing-01"
+
+# ─── Network Interfaces ──────────────────────────────────────────────
+# Map physical NICs to their zone roles.
+# XDP programs attach to wan_iface; DPI listens on ot_iface.
+interfaces:
+  wan_iface: "enp1s0f0np0"      # Port 0: Faces IT/internet
+  ot_iface:  "enp1s0f1np1"      # Port 1: Faces OT network
+  mgmt_iface: "eno1"     # Port 2: Management access
+  # span_iface: "enp4s0"   # Port 3: Optional passive tap
+
+# ─── XDP Enforcement ─────────────────────────────────────────────────
+xdp:
+  mode: "native"            # "native" (driver), "skb" (generic), "offload" (NIC)
+  default_rate_tps: 1000    # Default packets/sec per source IP
+  default_burst: 2000       # Max burst tokens
+  enforce_mode: true        # false = monitor only (log but don't drop)
+
+# ─── OT Protocol DPI ─────────────────────────────────────────────────
+dpi:
+  enabled: true
+  modbus:
+    enabled: true
+    listen_mode: "proxy"    # "proxy" (TCP proxy) or "tap" (passive AF_PACKET)
+    proxy_port: 10503       # Internal proxy port (nftables DNAT redirects here)
+  # enip:                   # v1.1
+  #   enabled: false
+  # opcua:                  # v1.2
+  #   enabled: false
+
+# ─── Policy Engine ────────────────────────────────────────────────────
+opa:
+  policy_dir: "/etc/aegis/policies"
+  hot_reload: true          # Watch for policy file changes
+  default_deny: true        # Deny if no matching policy rule
+
+# ─── Enforcement ──────────────────────────────────────────────────────
+enforce:
+  mode: "enforce"           # "enforce" (ban IPs) or "monitor" (log only)
+  ban_duration_sec: 300     # 5 minutes; 0 = permanent
+  throttle_cpu_quota: 50000 # CPU microseconds per 100ms period
+  ledger_path: "/var/lib/aegis/ledger.jsonl"
+
+# ─── WireGuard SASE Tunnel ───────────────────────────────────────────
+wireguard:
+  enabled: true
+  interface: "wg0"
+  listen_port: 51820
+  private_key_file: "/etc/aegis/wg-private.key"
+  address: "10.100.0.2/24"
+  dns: "10.100.0.1"
+  peers:
+    - name: "cloud-pop-01"
+      public_key: "REPLACE_WITH_PEER_PUBLIC_KEY"
+      endpoint: "sase-pop.aegisforge.io:51820"
+      allowed_ips: "10.100.0.0/24, 10.0.0.0/8"
+      persistent_keepalive: 25
+
+# ─── Management API ──────────────────────────────────────────────────
+api:
+  listen: "127.0.0.1:8443"
+  tls:
+    cert: "/etc/aegis/tls/server.crt"
+    key: "/etc/aegis/tls/server.key"
+  auth:
+    type: "bearer"          # "bearer" or "mtls"
+    token_file: "/etc/aegis/api-token"
+
+# ─── Dashboard ────────────────────────────────────────────────────────
+dashboard:
+  enabled: true
+  listen: "0.0.0.0:443"
+  static_dir: "/opt/aegis/web"
+
+# ─── Logging & Observability ─────────────────────────────────────────
+logging:
+  level: "info"             # "debug", "info", "warn", "error"
+  format: "json"            # "json" or "text"
+  syslog:
+    enabled: true
+    address: "10.0.1.100:514"
+    format: "cef"           # "cef" (ArcSight), "leef" (QRadar), "syslog"
+  prometheus:
+    enabled: true
+    listen: ":9090"
+
+# ─── OT Asset Inventory ──────────────────────────────────────────────
+# Known OT assets for identity pinning. The DPI engine uses this to
+# validate that traffic patterns match expected asset behavior.
+ot_assets:
+  - ip: "10.0.2.10"
+    name: "PLC-Temperature-01"
+    type: "plc"
+    vendor: "Siemens"
+    model: "S7-1200"
+    unit_id: 1
+    protocols: ["modbus"]
+    criticality: "high"
+
+  - ip: "10.0.2.11"
+    name: "PLC-Pressure-01"
+    type: "plc"
+    vendor: "Allen-Bradley"
+    model: "CompactLogix"
+    unit_id: 2
+    protocols: ["modbus", "enip"]
+    criticality: "high"
+
+  - ip: "10.0.2.20"
+    name: "HMI-Operator-01"
+    type: "hmi"
+    vendor: "Siemens"
+    model: "TP1500"
+    unit_id: 0
+    protocols: ["modbus"]
+    criticality: "medium"
+
+  - ip: "10.0.2.30"
+    name: "VFD-Motor-01"
+    type: "drive"
+    vendor: "ABB"
+    model: "ACS580"
+    unit_id: 3
+    protocols: ["modbus"]
+    criticality: "high"

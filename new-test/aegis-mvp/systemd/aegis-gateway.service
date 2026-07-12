@@ -1,0 +1,41 @@
+[Unit]
+Description=Aegis Forge Edge Gateway — OT-SASE Zero Trust Enforcement
+Documentation=https://docs.aegisforge.io
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStartPre=/opt/aegis/scripts/load-xdp.sh
+ExecStart=/usr/local/bin/aegis-gateway --config /etc/aegis/aegis.yaml
+ExecStop=/sbin/ip link set dev enp1s0 xdp off
+
+Restart=on-failure
+RestartSec=5
+
+# Security hardening
+NoNewPrivileges=no
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/aegis /etc/aegis
+PrivateTmp=yes
+ProtectKernelTunables=no
+ProtectKernelModules=no
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_BPF CAP_PERFMON
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_BPF CAP_PERFMON
+
+# Resource limits
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+MemoryMax=512M
+CPUQuota=80%
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aegis-gateway
+
+[Install]
+WantedBy=multi-user.target

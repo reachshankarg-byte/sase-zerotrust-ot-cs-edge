@@ -1,0 +1,211 @@
+[8;24;82t[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ clear
+[?2004l[H[2J[3J[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ clear[1Pexitpython3 test/sim_modbus_client.py --target 10.10.10.1 --port 10502 --scenario all^C[?2004l[?2004h[?2004l
+[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ [7msudo python3 test/dpi_p[27m[7mr[27m[7moxy_xdp.py --listen-port 10503 --backend-port 1502[27m[A]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ sudo python3 test/dpi_proxy_xdp.py --listen-port 10503 --backend-port 1502
+[?2004l[sudo] password for demaf: 
+[96m╔══════════════════════════════════════════════════════════════╗[0m
+[96m║  Aegis Forge — DPI Proxy + XDP Enforcement                  ║[0m
+[96m╠══════════════════════════════════════════════════════════════╣[0m
+[96m║[0m  Listen:    0.0.0.0:10503                                      [96m║[0m
+[96m║[0m  Backend:   127.0.0.1:1502 (PLC)                              [96m║[0m
+[96m║[0m  Ban:       300s per violation                               [96m║[0m
+[96m╠══════════════════════════════════════════════════════════════╣[0m
+[96m║[0m  [92m◉ XDP KERNEL MODE[0m                                          [96m║[0m
+[96m║[0m    Bans write to: [2m/sys/fs/bpf/aegis/ban_map[0m     [96m║[0m
+[96m║[0m    [92mPackets dropped at NIC driver (~30ns)[0m                    [96m║[0m
+[96m╚══════════════════════════════════════════════════════════════╝[0m
+
+  [1mActive zero trust policy:[0m
+  [96m├─[0m Authorized: 10.0.1.10, 10.0.1.11, 10.0.1.20, 10.0.1.30, 10.10.10.2, 127.0.0.1
+  [96m├─[0m Engineering: 10.0.1.30
+  [96m├─[0m Read:  Unit 1 (0-99), Unit 2 (0-49), Unit 3 (0-199)
+  [96m├─[0m Write: Unit 1 (40-49), Unit 3 (100-119)
+  [96m├─[0m Window: Mon-Fri 06:00-18:00
+  [96m└─[0m Default: [91mDENY[0m
+
+^CTraceback (most recent call last):
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/dpi_proxy_xdp.py", line 199, in start
+    conn, addr = sock.accept()
+                 ^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 295, in accept
+    fd, addr = self._accept()
+               ^^^^^^^^^^^^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/dpi_proxy_xdp.py", line 380, in <module>
+    main()
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/dpi_proxy_xdp.py", line 377, in main
+    proxy.start()
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/dpi_proxy_xdp.py", line 203, in start
+    self._print_stats()
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/dpi_proxy_xdp.py", line 345, in _print_stats
+    bans = self.xdp.list_bans()
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/bpf_map.py", line 195, in list_bans
+    return self._xdp_list_bans()
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/demaf/OT-Cybersecurity/aegis-mvp-old-v1.1/test/bpf_map.py", line 276, in _xdp_list_bans
+    key_bytes = bytes(entry["key"])
+                ^^^^^^^^^^^^^^^^^^^
+TypeError: 'str' object cannot be interpreted as an integer
+[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ sudo python3 test/dpi_proxy_xdp.py --listen-port 10503 --backend-port 1502[A]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ clear[K
+[K[A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[1Pexitpython3 test/sim_modbus_client.py --target 10.10.10.1 --port 10502 --scenario all^C^C[?2004l[?2004h[?2004l
+[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ tmus[Kx -s test1
+[?2004ltmux: unknown option -- s
+usage: tmux [-2CDlNuVv] [-c shell-command] [-f file] [-L socket-name]
+            [-S socket-path] [-T features] [command [flags]]
+[?2004h]0;demaf@ubuntu-server: ~/OT-Cybersecurity/aegis-mvp-old-v1.1demaf@ubuntu-server:~/OT-Cybersecurity/aegis-mvp-old-v1.1$ tmux new =s t[K[K[K[K[K -s test1
+[?2004l[?1049h[22;0;0t[?1h=[H[2J[?12l[?25h[?1000l[?1002l[?1003l[?1006l[?1005l[?2004h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[c[>c[>q]10;?\]11;?\[1;1H[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[test1] 0:bash*                                    "ubuntu-server" 15:21 28-Jun-26(B[m[?12l[?25h[1;1H(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[1;1H[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[test1] 0:bash*                                    "ubuntu-server" 15:21 28-Jun-26(B[m[?12l[?25h[1;1H[?69h[?7727h[?69h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[1;24r[s[?69h[?7727h[?69h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[1;24r[s[?69h[?7727h[?69h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[1;24r[s[1;1H[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[test1] 0:bash*                                    "ubuntu-server" 15:21 28-Jun-26(B[m[?12l[?25h[1;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ tmux [K[K[K[K[Ktm[K[K[?25l[30m[42m[24;1H[test1] 0:bash*                                    "ubuntu-server" 15:22 28-Jun-26(B[m[?12l[?25h[1;60Htmux attach[1Ph[Ch
+unknown command: attahh
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ tmux attahh[K[Kch
+sessions should be nested with care, unset $TMUX to force
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [8;10;31t[?69h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;10r[1;10r[s]10;?\]11;?\[5;29H[?25l[Hx attach[K
+sessions should be nested with care, unset $TMUX to force[K[32m[1m
+demaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [K
+[K
+[K
+[K
+[K[30m[42m
+[test1] server" 15:23 28-Jun-26(B[m[?12l[?25h[5;29H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [8;24;82t[?69h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;24r[1;24r[s[6;60H[?25l[32m[1m[Hdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ tmux attahh           [K
+unknown command: attahh[K[32m[1m
+demaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ tmux attach[K
+sessions should be nested with care, unset $TMUX to force[K[32m[1m
+demaf@ubuntu-server(B[m:[34m[1m~/OT-Cybers(B[m[K[32m[1m
+demaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[test1] 0:bash*                                    "ubuntu-server" 15:23 28-Jun-26(B[m[?12l[?25h[6;60H[5;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [K
+[K[5;60H^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [?25l[30m[42m[24;1H[test1] 0:bash*                                    "ubuntu-server" 15:24 28-Jun-26(B[m[?12l[?25h[9;60H^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C
+[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C[1;23r[23;82H
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C[1;23r[23;82H
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [1;23r[23;82H
+[22;60H^C
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ ^C[1;23r[23;82H
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [1;23r[23;82H
+[22;60H^C
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ tmux attach[23;69Hhh[1;23r[23;82H
+[22;60Hcd OT-Cybersecurity/aegis-mvp-old-v1.1/[K[1;24r[23;17H[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [Clear[K
+[K[22;65H[22;60H[1Pexit[22;60Hpython3 test/sim_modbus_client.py --target 10.10.10.1 --port 10502 --scenario all[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [22;68Hsim_modbus_clien[5P[23;54H[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hsudo python3 test/dpi_proxy_xdp.py --listen-port 10503 --backend-port 1502[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hpython3 test/sim_plc_server.py --port 1502[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hsudo watch -n1 'bpftool map dump pinned /sys/fs/bpf/aegis/ban_map'[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hasciinema rec --raw terminal2.cast[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ cd OT-Cybersecurity/aegis-mvp-old-v1.1/[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hasciinema rec --raw termina13.cast[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ exit[K
+[K[22;64H[22;60Hasciinema rec --raw terminal4.cast^[[B^C[1;23r[23;82H
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [1;23r[23;82H
+[22;60H^C
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [1;23r[23;82H
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [1;23r[23;82H
+[22;60H[7mpython3 test/sim_plc_server.py --port 1502(B[m[K[1;24r[23;20H[22;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ python3 test/sim_plc_server.py --port 1502[1;23r[23;82H
+[K[1;24r[23;1H╔══════════════════════════════════════════════════════╗[1;23r[23;82H
+[K║  Aegis Forge — Modbus PLC Simulator                 ║[23;82H
+[K║  Listening on 0.0.0.0:1502                        ║[23;82H
+[K║  Units: 1=TempCtrl, 2=Pressure, 3=MotorVFD         ║[23;82H
+[K╚══════════════════════════════════════════════════════╝[2S[A[K
+[K[1;24r[23;1H[?25l[30m[42m
+[test1] 0:python3*                                 "ubuntu-server" 15:25 28-Jun-26(B[m[?12l[?25h[23;1H^B^B^B^B^B^B^B^B^B^P^P^P^P^P^P^P^B^B^B^B^N^N^B^B^P^P^P^P^^V^C[1;23r[1;1H[2S[22d  PLC Simulator stopped.[K
+[K[1;24r[23;1H[32m[1mdemaf@ubuntu-server(B[m:[34m[1m~/OT-Cybersecurity/aegis-mvp-old-v1.1(B[m$ [?25l[30m[42m
+[test1] 0:bash*                                    "ubuntu-server" 15:25 28-Jun-26(B[m[?12l[?25h[23;60H

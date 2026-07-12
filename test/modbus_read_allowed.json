@@ -1,0 +1,17 @@
+{
+  "src_ip": "10.0.1.10",
+  "dst_ip": "10.0.2.10",
+  "src_port": 49152,
+  "dst_port": 502,
+  "unit_id": 1,
+  "function_code": 3,
+  "function_name": "ReadHoldingRegisters",
+  "is_write": false,
+  "risk": "safe",
+  "start_address": 10,
+  "quantity": 5,
+  "has_write_data": false,
+  "timestamp": 1719403200,
+  "hour_of_day": 10,
+  "day_of_week": "Wednesday"
+}

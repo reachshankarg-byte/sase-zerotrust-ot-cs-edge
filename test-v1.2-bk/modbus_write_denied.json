@@ -1,0 +1,17 @@
+{
+  "src_ip": "10.0.1.99",
+  "dst_ip": "10.0.2.10",
+  "src_port": 49200,
+  "dst_port": 502,
+  "unit_id": 1,
+  "function_code": 16,
+  "function_name": "WriteMultipleRegisters",
+  "is_write": true,
+  "risk": "dangerous",
+  "start_address": 40,
+  "quantity": 10,
+  "has_write_data": true,
+  "timestamp": 1719403200,
+  "hour_of_day": 10,
+  "day_of_week": "Wednesday"
+}
