@@ -161,13 +161,35 @@ def enip_policy(src_ip,enip_command,cip_service,has_cip,tag_name=""):
 # ═══════════════════════════════════════════════════════════════════════
 class Ledger:
     def __init__(self,path="aegis_ledger.jsonl"):
-        self.path,self.seq,self.prev_hash=path,0,"0"*64
+        self.path=path
         self.lock=threading.Lock()
+        # Resume the chain from an existing ledger instead of resetting it.
+        # This is what makes the SHA-256 chain continuous across proxy restarts —
+        # without it, every run starts a fresh chain (seq=1, prev_hash=genesis)
+        # and appending to the same file produces a broken, unverifiable chain.
+        self.seq,self.prev_hash=self._resume()
+    def _resume(self):
+        """Read the last entry (if any) and continue seq + prev_hash from it."""
+        last=None
+        if os.path.exists(self.path):
+            try:
+                with open(self.path) as f:
+                    for line in f:
+                        line=line.strip()
+                        if line:
+                            last=json.loads(line)
+            except (json.JSONDecodeError, OSError):
+                last=None
+        if last and "seq" in last and "hash" in last:
+            return int(last["seq"]), last["hash"]
+        return 0, "0"*64
     def write(self,**kwargs):
         with self.lock:
             self.seq+=1
             entry={"seq":self.seq,"ts":datetime.now().isoformat(),
                    "prev_hash":self.prev_hash,**kwargs}
+            # Hash is computed over the entry WITHOUT the hash field, sort_keys=True.
+            # The verifier in compliance_report.py must recompute it identically.
             raw=json.dumps(entry,sort_keys=True)
             entry["hash"]=hashlib.sha256(raw.encode()).hexdigest()
             self.prev_hash=entry["hash"]
@@ -180,7 +202,7 @@ class Ledger:
 # ═══════════════════════════════════════════════════════════════════════
 class MultiProtocolProxy:
     def __init__(self,modbus_port,modbus_backend,bacnet_port,bacnet_backend,
-                 enip_port,enip_backend,ban_duration):
+                 enip_port,enip_backend,ban_duration,ledger_path="aegis_ledger.jsonl"):
         self.modbus_port=modbus_port
         self.modbus_backend=modbus_backend
         self.bacnet_listen_port=bacnet_port
@@ -189,7 +211,7 @@ class MultiProtocolProxy:
         self.enip_backend=enip_backend
         self.ban_duration=ban_duration
         self.xdp=XDPEnforcer()
-        self.ledger=Ledger()
+        self.ledger=Ledger(ledger_path)
         self.stats={"modbus_total":0,"modbus_allow":0,"modbus_deny":0,
                     "bacnet_total":0,"bacnet_allow":0,"bacnet_deny":0,
                     "enip_total":0,"enip_allow":0,"enip_deny":0}
@@ -256,6 +278,12 @@ class MultiProtocolProxy:
                         backend.settimeout(5); backend.connect(self.modbus_backend)
                     backend.send(data); resp=backend.recv(512)
                     if resp: client.send(resp)
+                    # Log EVERY allow, not just writes. An audit period that shows
+                    # only denials reads as "this device blocks everything"; the
+                    # full record is also what an auditor actually expects.
+                    self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="modbus",
+                        func=fc_name,verdict="ALLOW",reason=reason,rule=rule,
+                        decision_us=us,enforcement=self.xdp.mode)
                 else:
                     with self.lock: self.stats["modbus_deny"]+=1
                     print(f"  {D}[{ts}]{N} {R}✗{N} [MODBUS] {fc_name} unit={unit_id} {D}({us}μs){N}")
@@ -281,10 +309,14 @@ class MultiProtocolProxy:
         backend=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); backend.settimeout(2)
         while True:
             data,addr=sock.recvfrom(1500); src_ip=addr[0]
-            t0=time.perf_counter(); ts=time.strftime("%H:%M:%S")
+            ts=time.strftime("%H:%M:%S")
             if self.xdp.is_banned(src_ip):
                 tag=f"{M}XDP_DROP{N}" if self.xdp.xdp_available else f"{R}BAN_DROP{N}"
                 print(f"  {D}[{ts}]{N} {tag} [BACnet] {src_ip}"); continue
+            # Timer starts AFTER the ban lookup. is_banned() shells out to bpftool,
+            # which costs milliseconds — including it made decision_us ~1000x the
+            # real DPI+policy cost and contradicted our published latency figures.
+            t0=time.perf_counter()
             req=parse_bacnet_ip(data,src_ip,addr[1])
             if not req: continue
             with self.lock: self.stats["bacnet_total"]+=1
@@ -300,10 +332,9 @@ class MultiProtocolProxy:
                 try:
                     resp,_=backend.recvfrom(1500); sock.sendto(resp,addr)
                 except socket.timeout: pass
-                if req.is_write:
-                    self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="bacnet",
-                        func=req.service_name,verdict="ALLOW",reason=reason,rule=rule,
-                        decision_us=us,enforcement=self.xdp.mode)
+                self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="bacnet",
+                    func=req.service_name,risk=req.risk,verdict="ALLOW",reason=reason,
+                    rule=rule,decision_us=us,enforcement=self.xdp.mode)
             else:
                 with self.lock: self.stats["bacnet_deny"]+=1
                 print(f"  {D}[{ts}]{N} {R}✗{N} [BACnet] {req.service_name} risk={R}{req.risk}{N} {D}({us}μs){N}")
@@ -358,10 +389,9 @@ class MultiProtocolProxy:
                         backend.settimeout(5); backend.connect(self.enip_backend)
                     backend.send(data); resp=backend.recv(1024)
                     if resp: client.send(resp)
-                    if req.is_write:
-                        self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="enip",
-                            func=label,verdict="ALLOW",reason=reason,rule=rule,
-                            decision_us=us,enforcement=self.xdp.mode)
+                    self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="enip",
+                        func=label,risk=req.risk,verdict="ALLOW",reason=reason,
+                        rule=rule,decision_us=us,enforcement=self.xdp.mode)
                 else:
                     with self.lock: self.stats["enip_deny"]+=1
                     print(f"  {D}[{ts}]{N} {R}✗{N} [EtherNet/IP] {label} risk={R}{req.risk}{N} {D}({us}μs){N}")
@@ -397,12 +427,15 @@ def main():
     p.add_argument("--enip-port",type=int,default=44819)
     p.add_argument("--enip-backend",default="127.0.0.1:44818")
     p.add_argument("--ban-duration",type=int,default=30)
+    p.add_argument("--ledger",default="aegis_ledger.jsonl",
+                   help="Ledger path. Chain resumes if the file exists; "
+                        "use a fresh path (or delete it) for a clean audit session.")
     a=p.parse_args()
     mb_h,mb_p=a.modbus_backend.split(":")
     en_h,en_p=a.enip_backend.split(":")
     proxy=MultiProtocolProxy(a.modbus_port,(mb_h,int(mb_p)),
         a.bacnet_port,a.bacnet_backend,
-        a.enip_port,(en_h,int(en_p)),a.ban_duration)
+        a.enip_port,(en_h,int(en_p)),a.ban_duration,a.ledger)
     proxy.start()
 
 if __name__=="__main__":
