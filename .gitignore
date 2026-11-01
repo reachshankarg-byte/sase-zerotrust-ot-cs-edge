@@ -38,3 +38,15 @@ wg-private.key
 api-token
 secrets/
 config/local/
+
+# Generated reports
+*.html
+*.pdf
+aegis_compliance_report.*
+
+# Backup files
+*.bak
+*.broken.*
+
+# Temporary / test folders
+test/dpi-2/
