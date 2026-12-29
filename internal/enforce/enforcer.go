@@ -8,50 +8,40 @@
 //
 // Ban duration is configurable per policy. Temporary bans auto-expire
 // in the XDP program (timestamp comparison).
+//
+// LEDGER (2a-8): the tamper-evident chained ledger is now the ONE shared,
+// verified implementation in internal/ledger. This package no longer owns a
+// private ledger writer. That fixes two real OT bugs that used to make every
+// OT ledger entry fail the Python verifier (compliance_report.py):
+//
+//   1. Hashing used raw json.Marshal(entry): unsorted keys, ","/":" separators,
+//      and the "hash" field left in the input — none of which match the
+//      verifier's json.dumps(entry_without_hash, sort_keys=True). The shared
+//      ledger.Write canonicalizes exactly as the verifier does.
+//
+//   2. The ledger file was opened O_WRONLY, so on restart the chain could not
+//      be read back: prevHash reset to genesis and the first post-restart entry
+//      failed the prev_hash check. ledger.Open reads the tail and resumes.
 package enforce
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/aegisforge/edge/internal/dpi"
+	"github.com/aegisforge/edge/internal/ledger"
 )
 
 // Config holds enforcement configuration.
 type Config struct {
-	BanDurationSec   int    `yaml:"ban_duration_sec"`    // 0 = permanent
-	ThrottleCPUQuota int    `yaml:"throttle_cpu_quota"`  // microseconds per period
+	BanDurationSec   int    `yaml:"ban_duration_sec"`   // 0 = permanent
+	ThrottleCPUQuota int    `yaml:"throttle_cpu_quota"` // microseconds per period
 	LedgerPath       string `yaml:"ledger_path"`
 	Mode             string `yaml:"mode"` // "enforce" or "monitor"
-}
-
-// LedgerEntry is a single append-only ledger record.
-type LedgerEntry struct {
-	Sequence     uint64    `json:"seq"`
-	Timestamp    time.Time `json:"ts"`
-	PrevHash     string    `json:"prev_hash"`
-	Hash         string    `json:"hash"`
-	Action       string    `json:"action"`
-	SrcIP        string    `json:"src_ip"`
-	DstIP        string    `json:"dst_ip"`
-	Protocol     string    `json:"protocol"`
-	FuncCode     uint8     `json:"func_code"`
-	FuncName     string    `json:"func_name"`
-	Risk         string    `json:"risk"`
-	UnitID       uint8     `json:"unit_id,omitempty"`
-	RegisterAddr uint16    `json:"register_addr,omitempty"`
-	Verdict      string    `json:"verdict"`
-	Reason       string    `json:"reason"`
-	PolicyRule   string    `json:"policy_rule"`
-	BanDuration  int       `json:"ban_duration_sec,omitempty"`
-	DecisionUS   int64     `json:"decision_us"` // Microseconds for OPA decision
 }
 
 // Enforcer implements the enforcement reflex arc.
@@ -60,11 +50,10 @@ type Enforcer struct {
 	banMapFD int // BPF map file descriptor
 	logger   *slog.Logger
 
-	// Ledger state
-	ledgerMu   sync.Mutex
-	ledgerFile *os.File
-	ledgerSeq  uint64
-	prevHash   string
+	// Shared, verified, hash-chained ledger (internal/ledger).
+	// It owns its own mutex, sequence and prev-hash chaining, and resumes
+	// the chain on restart, so this package no longer tracks those directly.
+	led *ledger.Ledger
 
 	// Stats
 	mu    sync.RWMutex
@@ -82,24 +71,24 @@ type EnforcerStats struct {
 
 // NewEnforcer creates a new enforcement engine.
 func NewEnforcer(config Config, logger *slog.Logger) (*Enforcer, error) {
-	e := &Enforcer{
-		config:   config,
-		logger:   logger,
-		prevHash: "0000000000000000000000000000000000000000000000000000000000000000",
-	}
-
-	// Open or create the ledger file
-	var err error
-	e.ledgerFile, err = os.OpenFile(config.LedgerPath,
-		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	// Open (or create) the shared ledger. This resumes the hash chain from the
+	// last entry on disk, so a restart does not break the chain.
+	led, err := ledger.Open(config.LedgerPath)
 	if err != nil {
 		return nil, fmt.Errorf("open ledger: %w", err)
+	}
+
+	e := &Enforcer{
+		config: config,
+		logger: logger,
+		led:    led,
 	}
 
 	e.logger.Info("Enforcer initialized",
 		"mode", config.Mode,
 		"ban_duration", config.BanDurationSec,
 		"ledger", config.LedgerPath,
+		"resumed_seq", led.Seq(),
 	)
 
 	return e, nil
@@ -144,8 +133,7 @@ func (e *Enforcer) handleDeny(evt dpi.VerdictEvent) error {
 	}
 
 	// 2. Write to append-only ledger
-	entry := e.buildLedgerEntry(evt, "BAN")
-	if err := e.writeLedger(entry); err != nil {
+	if err := e.recordLedger(evt, "BAN"); err != nil {
 		e.logger.Error("Ledger write failed", "err", err)
 	}
 
@@ -160,8 +148,7 @@ func (e *Enforcer) handleAlert(evt dpi.VerdictEvent) error {
 		"risk", evt.Risk,
 	)
 
-	entry := e.buildLedgerEntry(evt, "ALERT")
-	if err := e.writeLedger(entry); err != nil {
+	if err := e.recordLedger(evt, "ALERT"); err != nil {
 		e.logger.Error("Ledger write failed", "err", err)
 	}
 
@@ -176,8 +163,7 @@ func (e *Enforcer) handleAlert(evt dpi.VerdictEvent) error {
 func (e *Enforcer) handleAllow(evt dpi.VerdictEvent) error {
 	// Only log writes and high-risk operations to the ledger
 	if evt.Risk != "safe" {
-		entry := e.buildLedgerEntry(evt, "ALLOW")
-		return e.writeLedger(entry)
+		return e.recordLedger(evt, "ALLOW")
 	}
 	return nil
 }
@@ -214,17 +200,13 @@ func (e *Enforcer) banIP(ipStr string, durationSec int) error {
 	return nil
 }
 
-// buildLedgerEntry creates a ledger entry with SHA-256 chain.
-func (e *Enforcer) buildLedgerEntry(evt dpi.VerdictEvent, action string) LedgerEntry {
-	e.ledgerMu.Lock()
-	defer e.ledgerMu.Unlock()
-
-	e.ledgerSeq++
-
-	entry := LedgerEntry{
-		Sequence:     e.ledgerSeq,
-		Timestamp:    evt.Timestamp,
-		PrevHash:     e.prevHash,
+// recordLedger builds a shared ledger.Entry from the verdict event and writes
+// it. The shared ledger owns sequence, timestamp defaulting, prev-hash chaining
+// and the verified canonicalization — so an OT entry now produces the same
+// SHA-256 the Python verifier computes, and the chain survives restarts.
+func (e *Enforcer) recordLedger(evt dpi.VerdictEvent, action string) error {
+	entry := ledger.Entry{
+		Timestamp:    evt.Timestamp, // ledger.Write fills this if zero
 		Action:       action,
 		SrcIP:        evt.SrcIP,
 		DstIP:        evt.DstIP,
@@ -239,36 +221,12 @@ func (e *Enforcer) buildLedgerEntry(evt dpi.VerdictEvent, action string) LedgerE
 		PolicyRule:   evt.PolicyRule,
 		DecisionUS:   evt.DurationUS,
 	}
-
 	if action == "BAN" {
 		entry.BanDuration = e.config.BanDurationSec
 	}
 
-	// Compute SHA-256 hash of this entry (chained to previous)
-	hashInput, _ := json.Marshal(entry)
-	hash := sha256.Sum256(hashInput)
-	entry.Hash = fmt.Sprintf("%x", hash)
-	e.prevHash = entry.Hash
-
-	return entry
-}
-
-// writeLedger appends an entry to the ledger file.
-func (e *Enforcer) writeLedger(entry LedgerEntry) error {
-	data, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("marshal entry: %w", err)
-	}
-	data = append(data, '\n')
-
-	e.ledgerMu.Lock()
-	defer e.ledgerMu.Unlock()
-
-	if _, err := e.ledgerFile.Write(data); err != nil {
+	if _, err := e.led.Write(entry); err != nil {
 		return fmt.Errorf("write ledger: %w", err)
-	}
-	if err := e.ledgerFile.Sync(); err != nil {
-		return fmt.Errorf("sync ledger: %w", err)
 	}
 
 	e.mu.Lock()
@@ -287,8 +245,8 @@ func (e *Enforcer) GetStats() EnforcerStats {
 
 // Close shuts down the enforcer and flushes the ledger.
 func (e *Enforcer) Close() error {
-	if e.ledgerFile != nil {
-		return e.ledgerFile.Close()
+	if e.led != nil {
+		return e.led.Close()
 	}
 	return nil
 }
