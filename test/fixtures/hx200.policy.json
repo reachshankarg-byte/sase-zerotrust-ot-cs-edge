@@ -1,0 +1,104 @@
+{
+  "policy_version": "0.1",
+  "profile_id": "urn:aegis-forge:profile:example-process-systems:hx200",
+  "profile_version": "0.1.0",
+  "profile_sha256": "0719161fbc385019221f97b6372e3f9ff72e7d439051f38eefd152143c08bec5",
+  "default": "deny",
+  "actors": {
+    "10.20.0.10": "AC-SCADA",
+    "10.20.0.50": "AC-ENG"
+  },
+  "rules": [
+    {
+      "id": "AA-READ-PROCESS",
+      "actor": "AC-SCADA",
+      "function_code": 4,
+      "kind": "input_register",
+      "addresses": [
+        0,
+        1
+      ],
+      "max_rate_per_s": 10
+    },
+    {
+      "id": "AA-READ-FAULT",
+      "actor": "AC-SCADA",
+      "function_code": 2,
+      "kind": "discrete_input",
+      "addresses": [
+        0
+      ],
+      "max_rate_per_s": 2
+    },
+    {
+      "id": "AA-READ-SP",
+      "actor": "AC-SCADA",
+      "function_code": 3,
+      "kind": "holding_register",
+      "addresses": [
+        100
+      ],
+      "max_rate_per_s": 2
+    },
+    {
+      "id": "AA-WRITE-SP",
+      "actor": "AC-SCADA",
+      "function_code": 6,
+      "kind": "holding_register",
+      "addresses": [
+        100
+      ],
+      "max_rate_per_s": 1
+    },
+    {
+      "id": "AA-WRITE-COILS",
+      "actor": "AC-SCADA",
+      "function_code": 5,
+      "kind": "coil",
+      "addresses": [
+        0,
+        1
+      ],
+      "max_rate_per_s": 0.5
+    },
+    {
+      "id": "AA-ENG-READ",
+      "actor": "AC-ENG",
+      "function_code": 4,
+      "kind": "input_register",
+      "addresses": [
+        0,
+        1
+      ],
+      "max_rate_per_s": 2
+    }
+  ],
+  "write_limits": {
+    "holding_register:100": {
+      "data_point": "DP-TEMP-SP",
+      "scale": 0.1,
+      "signed": false,
+      "min": 20.0,
+      "max": 80.0,
+      "range_boundary": "SB-SP-RANGE",
+      "max_step": 5.0,
+      "step_boundary": "SB-SP-STEP"
+    }
+  },
+  "forbidden_function_codes": [
+    8,
+    90
+  ],
+  "forbidden_boundaries": {
+    "8": "SB-NO-DIAG",
+    "90": "SB-NO-PROG"
+  },
+  "data_points": {
+    "input_register:0": "DP-TEMP-PV",
+    "input_register:1": "DP-HEATER-OUT",
+    "holding_register:100": "DP-TEMP-SP",
+    "coil:0": "DP-PUMP-RUN",
+    "coil:1": "DP-HEATER-EN",
+    "discrete_input:0": "DP-FAULT"
+  }
+}

@@ -40,6 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bpf_map import XDPEnforcer
 from bacnet_parser import parse_bacnet_ip, PDUType, CONFIRMED_SERVICES, OBJECT_TYPES
 from enip_parser import parse_enip, CIP_SERVICES, CIP_CLASSES
+from profile_policy import (ProfilePolicy, PolicyError, parse_request as parse_modbus_request,
+                            exception_frame, EXCEPTION_FOR)
 
 G='\033[92m'; R='\033[91m'; Y='\033[93m'; C='\033[96m'
 B='\033[1m'; D='\033[2m'; N='\033[0m'; M='\033[95m'
@@ -62,6 +64,11 @@ def modbus_policy(src_ip,unit_id,fc,start_addr,qty):
     is_write=fc in WRITE_FCS
     if src_ip not in MODBUS_AUTHORIZED:
         return False,f"unauthorized source {src_ip}","modbus_source"
+    # Only known read and write codes may pass. Anything else (FC8 Diagnostics,
+    # FC43, FC90 vendor programming, ...) used to fall through to the read branch
+    # and be allowed as an "authorized read".
+    if fc not in READ_FCS and fc not in WRITE_FCS:
+        return False,f"function code {fc} not permitted","modbus_fc"
     if unit_id not in MODBUS_READ_RANGES:
         return False,f"unknown unit {unit_id}","modbus_unit"
     if not is_write:
@@ -202,7 +209,19 @@ class Ledger:
 # ═══════════════════════════════════════════════════════════════════════
 class MultiProtocolProxy:
     def __init__(self,modbus_port,modbus_backend,bacnet_port,bacnet_backend,
-                 enip_port,enip_backend,ban_duration,ledger_path="aegis_ledger.jsonl"):
+                 enip_port,enip_backend,ban_duration,ledger_path="aegis_ledger.jsonl",
+                 policy=None,ban_mode="all",protocols=("modbus","bacnet","enip"),
+                 quiet=False,client_idle_timeout=10,modbus_listen="0.0.0.0"):
+        # policy: ProfilePolicy from a compiled policy.json, or None for the built-in rules.
+        # ban_mode: "all" bans the source on every deny (original behaviour),
+        #           "unknown" bans only sources that are not declared/authorized,
+        #           "none" never bans; denied requests get a Modbus exception reply.
+        self.policy=policy
+        self.ban_mode=ban_mode
+        self.protocols=set(protocols)
+        self.quiet=quiet
+        self.client_idle_timeout=client_idle_timeout
+        self.modbus_listen=modbus_listen
         self.modbus_port=modbus_port
         self.modbus_backend=modbus_backend
         self.bacnet_listen_port=bacnet_port
@@ -229,13 +248,28 @@ class MultiProtocolProxy:
         print(f"{C}║{N}  Mode: {mode_str}  |  Ban: {self.ban_duration}s  |  Ledger: SHA-256 chained")
         print(f"{C}╚══════════════════════════════════════════════════════════════════╝{N}")
         print()
-        threading.Thread(target=self._run_modbus,daemon=True).start()
-        threading.Thread(target=self._run_bacnet,daemon=True).start()
-        threading.Thread(target=self._run_enip,daemon=True).start()
-        print(f"  {G}✓{N} Modbus DPI on TCP :{self.modbus_port}")
-        print(f"  {G}✓{N} BACnet DPI on UDP :{self.bacnet_listen_port}")
-        print(f"  {G}✓{N} EtherNet/IP DPI on TCP :{self.enip_port}")
-        print()
+        # Anchor this session in the ledger: which policy, which ban mode.
+        session={"action":"SESSION_START","ban_mode":self.ban_mode,
+                 "protocols":sorted(self.protocols),"enforcement":self.xdp.mode}
+        if self.policy:
+            session.update(policy_source="profile",profile_id=self.policy.profile_id,
+                           profile_version=self.policy.profile_version,
+                           profile_sha256=self.policy.profile_sha256)
+        else:
+            session.update(policy_source="built-in")
+        self.ledger.write(**session)
+        print(f"  Modbus policy: {'profile ' + self.policy.profile_id + ' v' + self.policy.profile_version if self.policy else 'built-in rules'}"
+              f"  |  ban mode: {self.ban_mode}")
+        if "modbus" in self.protocols:
+            threading.Thread(target=self._run_modbus,daemon=True).start()
+            print(f"  {G}✓{N} Modbus DPI on TCP {self.modbus_listen}:{self.modbus_port}")
+        if "bacnet" in self.protocols:
+            threading.Thread(target=self._run_bacnet,daemon=True).start()
+            print(f"  {G}✓{N} BACnet DPI on UDP :{self.bacnet_listen_port}")
+        if "enip" in self.protocols:
+            threading.Thread(target=self._run_enip,daemon=True).start()
+            print(f"  {G}✓{N} EtherNet/IP DPI on TCP :{self.enip_port}")
+        print(flush=True)
         try:
             while True: time.sleep(1)
         except KeyboardInterrupt:
@@ -245,57 +279,88 @@ class MultiProtocolProxy:
     def _run_modbus(self):
         sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-        sock.bind(("0.0.0.0",self.modbus_port)); sock.listen(10)
+        sock.bind((self.modbus_listen,self.modbus_port)); sock.listen(64)
         while True:
             conn,addr=sock.accept()
             threading.Thread(target=self._handle_modbus,args=(conn,addr),daemon=True).start()
+
+    def _say(self,msg):
+        if not self.quiet: print(msg)
+
+    def _modbus_decide(self,src_ip,data):
+        """Return (allowed, reason_text, rule, reason_code, boundary, actor, request-or-None)."""
+        try:
+            req=parse_modbus_request(data)
+        except PolicyError as exc:
+            return False,f"malformed Modbus frame: {exc}","modbus_malformed","malformed",None,None,None
+        if self.policy:
+            d=self.policy.decide(src_ip,req)
+            text="allowed by profile policy" if d.allow else f"denied: {d.reason}"
+            return d.allow,text,d.rule or ("profile_"+d.reason),d.reason,d.boundary,d.actor,req
+        start_addr=req.address if req.address is not None else 0
+        qty=req.count if req.count is not None else 0
+        if req.fc==6: qty=1      # the built-in rules read the value as a quantity otherwise
+        allowed,reason,rule=modbus_policy(src_ip,req.unit_id,req.fc,start_addr,qty)
+        code="allowed" if allowed else ("unknown_actor" if rule=="modbus_source" else
+               "forbidden_function" if rule=="modbus_fc" else "not_authorized")
+        return allowed,reason,rule,code,None,None,req
+
+    def _should_ban(self,reason_code):
+        if self.ban_mode=="all": return True
+        if self.ban_mode=="unknown": return reason_code=="unknown_actor"
+        return False
 
     def _handle_modbus(self,client,addr):
         src_ip=addr[0]; ts=time.strftime("%H:%M:%S")
         if self.xdp.is_banned(src_ip):
             tag=f"{M}XDP_DROP{N}" if self.xdp.xdp_available else f"{R}BAN_DROP{N}"
-            print(f"  {D}[{ts}]{N} {tag} [MODBUS] {src_ip}"); client.close(); return
-        print(f"  {D}[{ts}]{N} {C}↓ Modbus{N} from {B}{src_ip}{N}")
+            self._say(f"  {D}[{ts}]{N} {tag} [MODBUS] {src_ip}"); client.close(); return
+        self._say(f"  {D}[{ts}]{N} {C}↓ Modbus{N} from {B}{src_ip}{N}")
         backend=None
         try:
-            client.settimeout(10)
+            client.settimeout(self.client_idle_timeout)
             while True:
                 data=client.recv(512)
                 if not data or len(data)<8: break
                 t0=time.perf_counter()
-                unit_id,fc=data[6],data[7]
-                start_addr=struct.unpack('>H',data[8:10])[0] if len(data)>=12 else 0
-                qty=struct.unpack('>H',data[10:12])[0] if len(data)>=12 else 0
-                fc_name=FC_NAMES.get(fc,f"FC_0x{fc:02X}")
                 with self.lock: self.stats["modbus_total"]+=1
-                allowed,reason,rule=modbus_policy(src_ip,unit_id,fc,start_addr,qty)
+                allowed,reason,rule,code,boundary,actor,req=self._modbus_decide(src_ip,data)
                 us=int((time.perf_counter()-t0)*1e6); ts=time.strftime("%H:%M:%S")
+                fc=data[7]; fc_name=FC_NAMES.get(fc,f"FC_0x{fc:02X}")
+                detail=req.summary() if req else {"fc":fc}
+                common=dict(src_ip=src_ip,protocol="modbus",func=fc_name,reason=reason,rule=rule,
+                            reason_code=code,decision_us=us,enforcement=self.xdp.mode,**detail)
+                if actor: common["actor"]=actor
+                if boundary: common["boundary"]=boundary
                 if allowed:
                     with self.lock: self.stats["modbus_allow"]+=1
-                    print(f"  {D}[{ts}]{N} {G}✓{N} [MODBUS] {fc_name} unit={unit_id} {D}({us}μs){N}")
+                    self._say(f"  {D}[{ts}]{N} {G}✓{N} [MODBUS] {fc_name} unit={detail.get('unit_id')} {D}({us}μs){N}")
+                    # Record the decision before acting on it. Every allow is logged:
+                    # an audit period that shows only denials reads as "this device
+                    # blocks everything", and auditors expect the full record.
+                    self.ledger.write(action="ALLOW",verdict="ALLOW",**common)
                     if backend is None:
                         backend=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
                         backend.settimeout(5); backend.connect(self.modbus_backend)
                     backend.send(data); resp=backend.recv(512)
-                    if resp: client.send(resp)
-                    # Log EVERY allow, not just writes. An audit period that shows
-                    # only denials reads as "this device blocks everything"; the
-                    # full record is also what an auditor actually expects.
-                    self.ledger.write(action="ALLOW",src_ip=src_ip,protocol="modbus",
-                        func=fc_name,verdict="ALLOW",reason=reason,rule=rule,
-                        decision_us=us,enforcement=self.xdp.mode)
-                else:
-                    with self.lock: self.stats["modbus_deny"]+=1
-                    print(f"  {D}[{ts}]{N} {R}✗{N} [MODBUS] {fc_name} unit={unit_id} {D}({us}μs){N}")
-                    print(f"  {D}         ├─ {reason}{N}")
+                    if resp:
+                        if self.policy and req: self.policy.observe(req,resp)
+                        client.send(resp)
+                    continue
+                with self.lock: self.stats["modbus_deny"]+=1
+                self._say(f"  {D}[{ts}]{N} {R}✗{N} [MODBUS] {fc_name} unit={detail.get('unit_id')} {D}({us}μs){N}")
+                self._say(f"  {D}         ├─ {reason}{N}")
+                if self._should_ban(code):
                     ok,_=self.xdp.ban_ip(src_ip,self.ban_duration)
                     bt=f"{M}XDP BAN{N}" if self.xdp.xdp_available and ok else f"{R}BAN{N}"
-                    print(f"  {D}         ├─{N} {bt} {src_ip} for {self.ban_duration}s")
-                    e=self.ledger.write(action="BAN",src_ip=src_ip,protocol="modbus",
-                        func=fc_name,verdict="DENY",reason=reason,rule=rule,
-                        decision_us=us,ban_duration=self.ban_duration,enforcement=self.xdp.mode)
-                    print(f"  {D}         └─ Ledger #{e['seq']}: {e['hash'][:16]}...{N}")
+                    self._say(f"  {D}         ├─{N} {bt} {src_ip} for {self.ban_duration}s")
+                    e=self.ledger.write(action="BAN",verdict="DENY",ban_duration=self.ban_duration,**common)
+                    self._say(f"  {D}         └─ Ledger #{e['seq']}: {e['hash'][:16]}...{N}")
                     break
+                # Deny without ban: refuse this request with a Modbus exception and keep serving.
+                e=self.ledger.write(action="DENY",verdict="DENY",**common)
+                self._say(f"  {D}         └─ Ledger #{e['seq']}: {e['hash'][:16]}... (no ban, mode {self.ban_mode}){N}")
+                client.send(exception_frame(data,fc,EXCEPTION_FOR.get(code,0x01)))
         except (socket.timeout,ConnectionResetError,BrokenPipeError,OSError): pass
         finally:
             client.close()
@@ -430,12 +495,36 @@ def main():
     p.add_argument("--ledger",default="aegis_ledger.jsonl",
                    help="Ledger path. Chain resumes if the file exists; "
                         "use a fresh path (or delete it) for a clean audit session.")
+    p.add_argument("--policy",
+                   help="Compiled assurance-profile policy (policy.json from 'aegis-assurance compile'). "
+                        "Replaces the built-in Modbus rules. BACnet and EtherNet/IP are unchanged.")
+    p.add_argument("--ban-mode",choices=["all","unknown","none"],default="all",
+                   help="all: ban the source on every deny (original behaviour). "
+                        "unknown: ban only undeclared sources; others get a Modbus exception. "
+                        "none: never ban.")
+    p.add_argument("--protocols",default="modbus,bacnet,enip",
+                   help="Comma-separated protocols to serve (default: all three)")
+    p.add_argument("--modbus-listen",default="0.0.0.0",help="Address the Modbus listener binds to")
+    p.add_argument("--client-idle-timeout",type=float,default=10,
+                   help="Seconds a client connection may stay idle before it is closed")
+    p.add_argument("--quiet",action="store_true",help="No per-request console output")
     a=p.parse_args()
+    protocols=[s.strip() for s in a.protocols.split(",") if s.strip()]
+    unknown=set(protocols)-{"modbus","bacnet","enip"}
+    if unknown: p.error(f"unknown protocols: {', '.join(sorted(unknown))}")
+    policy=None
+    if a.policy:
+        try:
+            policy=ProfilePolicy.load(a.policy)
+        except (OSError,ValueError,KeyError,PolicyError) as exc:
+            p.error(f"cannot load policy {a.policy}: {exc}")
     mb_h,mb_p=a.modbus_backend.split(":")
     en_h,en_p=a.enip_backend.split(":")
     proxy=MultiProtocolProxy(a.modbus_port,(mb_h,int(mb_p)),
         a.bacnet_port,a.bacnet_backend,
-        a.enip_port,(en_h,int(en_p)),a.ban_duration,a.ledger)
+        a.enip_port,(en_h,int(en_p)),a.ban_duration,a.ledger,
+        policy=policy,ban_mode=a.ban_mode,protocols=protocols,quiet=a.quiet,
+        client_idle_timeout=a.client_idle_timeout,modbus_listen=a.modbus_listen)
     proxy.start()
 
 if __name__=="__main__":

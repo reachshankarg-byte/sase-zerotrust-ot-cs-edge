@@ -76,10 +76,31 @@ SECURITY_REQUIREMENTS = {
                "Policy-as-code with default-deny posture"),
 }
 
+# Profile-driven Modbus policy (--policy) names its rules after the profile's
+# authorized actions, so its denials are mapped by reason_code instead. The
+# mapping follows the same conventions as the built-in rules below.
+REASON_TO_SR = {
+    "unknown_actor": ["SR 1.1", "SR 2.1"],
+    "not_authorized": ["SR 2.1", "SR 5.2"],
+    "forbidden_function": ["SR 3.4", "SR 7.1"],
+    "out_of_range": ["SR 3.4", "SR 5.2"],
+    "step_exceeded": ["SR 3.4"],
+    "current_value_unknown": ["SR 3.4"],
+    "rate_limited": ["SR 7.1"],
+    "malformed": ["SR 3.1"],
+}
+
+
+def srs_for(entry, rule):
+    """IEC 62443 SRs for a denial: by rule name, else by reason_code."""
+    return RULE_TO_SR.get(rule) or REASON_TO_SR.get(entry.get("reason_code"), [])
+
+
 # Map policy rules (from the ledger) to IEC 62443 SRs
 RULE_TO_SR = {
     # Modbus
     "modbus_source": ["SR 1.1", "SR 2.1"],
+    "modbus_fc": ["SR 3.4", "SR 7.1"],
     "modbus_unit": ["SR 2.1"],
     "modbus_read_range": ["SR 2.1", "SR 5.2"],
     "modbus_write_src": ["SR 2.1", "SR 3.4"],
@@ -193,6 +214,8 @@ def analyze_ledger(entries):
     us_count = 0
 
     for e in entries:
+        if e.get("action") == "SESSION_START":
+            continue   # session marker (policy, ban mode), not a traffic decision
         proto = e.get("protocol", "unknown")
         verdict = e.get("verdict", "unknown")
         rule = e.get("policy_rule", e.get("rule", "unknown"))
@@ -219,14 +242,14 @@ def analyze_ledger(entries):
         if verdict == "DENY":
             stats["denials"].append(e)
             # Map rule to SRs
-            for sr in RULE_TO_SR.get(rule, []):
+            for sr in srs_for(e, rule):
                 stats["sr_coverage"][sr] += 1
                 fr = SECURITY_REQUIREMENTS.get(sr, (None,))[0]
                 if fr:
                     stats["fr_coverage"][fr] += 1
 
             # Critical blocks
-            if "critical" in rule or "protected" in rule:
+            if "critical" in rule or "protected" in rule or e.get("reason_code") == "forbidden_function":
                 stats["critical_blocks"].append(e)
 
     if us_count:
@@ -274,7 +297,7 @@ def generate_html(entries, stats, chain_valid, chain_detail, device_info):
     denial_rows = ""
     for e in stats["denials"][-25:]:
         rule = e.get("policy_rule", e.get("rule", "?"))
-        srs = ", ".join(RULE_TO_SR.get(rule, []))
+        srs = ", ".join(srs_for(e, rule))
         denial_rows += f"""<tr>
             <td class="mono">{e.get('seq','')}</td>
             <td class="dim">{e.get('ts','')[:19]}</td>
